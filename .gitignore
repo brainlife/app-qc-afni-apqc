@@ -1,0 +1,7 @@
+config.json
+work/
+report/
+regressors/
+product.json
+__pycache__/
+*.pyc
