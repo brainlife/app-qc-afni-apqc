@@ -1,0 +1,14 @@
+{
+ "t1": "t1w/t1.nii.gz",
+ "bold": "func/bold.nii.gz",
+ "events": "func/events.tsv",
+ "freesurfer": "",
+ "mode": "auto",
+ "blur_size": "",
+ "censor_motion": "",
+ "censor_outliers": "",
+ "final_dxyz": "",
+ "remove_first_trs": "",
+ "duration_column": "",
+ "_inputs": [{"id": "t1w", "meta": {"subject": "10506"}}]
+}
