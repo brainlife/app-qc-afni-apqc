@@ -433,12 +433,12 @@ def main():
 
     tags = ["qc-" + rating, "afni-apqc", mode]
     meta = {"qc": verdict}
-    messages = [{"type": {"include": "success", "warn": "warning", "exclude": "error"}[rating],
+    messages = [{"type": {"include": "success", "warn": "info", "exclude": "warning"}[rating],
                  "msg": "AFNI APQC rating: %s" % rating.upper()}]
     for reason in excluded:
-        messages.append({"type": "error", "msg": "exclude: " + reason})
+        messages.append({"type": "warning", "msg": "exclude: " + reason})
     for reason in warned:
-        messages.append({"type": "warning", "msg": "warn: " + reason})
+        messages.append({"type": "info", "msg": "warn: " + reason})
     product = {
         "brainlife": messages,
         "report": {"tags": tags, "meta": meta},
