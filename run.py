@@ -114,24 +114,60 @@ def deoblique(t1, subj):
     return anat
 
 
-def freesurfer_mask(fs_dir, subj, anat):
-    """do_12_fs.tcsh (SUMA step) + do_13_ssw.tcsh: whole-brain mask from FreeSurfer's aparc+aseg.
+def mgz_to_nifti(mgz, out):
+    """Write a FreeSurfer .mgz volume as NIfTI-1 (AFNI cannot read .mgz).
 
-    The FreeSurfer input is read-only, so SUMA is written into a work folder of links.
+    MGH layout: big-endian 284-byte header (dimensions, type, voxel sizes, direction
+    cosines, centre RAS), then the data with x varying fastest.
     """
-    fs_work = os.path.join(WORK, "fs", subj)
-    os.makedirs(fs_work, exist_ok=True)
-    for sub in os.listdir(fs_dir):
-        link = os.path.join(fs_work, sub)
-        if not os.path.exists(link):
-            os.symlink(os.path.abspath(os.path.join(fs_dir, sub)), link)
-    run(["@SUMA_Make_Spec_FS", "-fspath", fs_work, "-sid", subj, "-NIFTI"], cwd=fs_work)
-    source = glob.glob(os.path.join(fs_work, "SUMA", "fs_parc_wb_mask.nii*"))
-    if not source:
-        fail("@SUMA_Make_Spec_FS did not write SUMA/fs_parc_wb_mask.nii.gz")
+    import gzip
+    import struct
+    import numpy as np
+    raw = gzip.open(mgz, "rb").read()
+    _, w, h, d, nframes, dtype, _, good = struct.unpack(">7ih", raw[:30])
+    delta = np.array(struct.unpack(">3f", raw[30:42]))
+    mdc = np.array(struct.unpack(">9f", raw[42:78])).reshape(3, 3).T   # columns: x, y, z directions
+    c_ras = np.array(struct.unpack(">3f", raw[78:90]))
+    if not good:
+        fail("%s has no valid orientation (goodRASflag 0)" % mgz)
+    np_type = {0: ">u1", 1: ">i4", 3: ">f4", 4: ">i2"}[dtype]
+    n = w * h * d
+    data = np.frombuffer(raw, dtype=np_type, count=n, offset=284).astype(np.float32)
+    rot = mdc * delta
+    affine = np.eye(4)
+    affine[:3, :3] = rot
+    affine[:3, 3] = c_ras - rot.dot(np.array([w, h, d]) / 2.0)
+    hdr = bytearray(348)
+    struct.pack_into("<i", hdr, 0, 348)
+    struct.pack_into("<8h", hdr, 40, 3, w, h, d, 1, 1, 1, 1)
+    struct.pack_into("<hh", hdr, 70, 16, 32)                    # float32
+    struct.pack_into("<8f", hdr, 76, 1.0, delta[0], delta[1], delta[2], 1, 1, 1, 1)
+    struct.pack_into("<f", hdr, 108, 352.0)                     # vox_offset
+    struct.pack_into("<hh", hdr, 252, 0, 1)                     # sform only (scanner RAS)
+    struct.pack_into("<12f", hdr, 280, *affine[:3, :].ravel())  # srow_x, srow_y, srow_z
+    hdr[344:348] = b"n+1\0"
+    with open(out, "wb") as f:
+        f.write(bytes(hdr) + b"\0" * 4 + data.astype("<f4").tobytes())   # x fastest, as in MGH
+
+
+def freesurfer_mask(fs_dir, subj, anat):
+    """do_12_fs.tcsh + do_13_ssw.tcsh: whole-brain mask from FreeSurfer's aparc+aseg.
+
+    The paper takes SUMA/fs_parc_wb_mask.nii.gz from @SUMA_Make_Spec_FS, which needs
+    FreeSurfer's own tools; the AFNI image has none, so the same mask (aparc+aseg > 0, holes
+    filled) is built directly.
+    """
+    aparc = os.path.join(fs_dir, "mri", "aparc+aseg.mgz")
+    if not os.path.exists(aparc):
+        fail("the FreeSurfer input has no mri/aparc+aseg.mgz")
+    out = os.path.join(WORK, "fs")
+    os.makedirs(out, exist_ok=True)
+    mgz_to_nifti(aparc, os.path.join(out, "aparc+aseg.nii"))
+    run(["3dcalc", "-a", "aparc+aseg.nii", "-expr", "step(a)", "-prefix", "parc_bin.nii.gz"], cwd=out)
+    run(["3dmask_tool", "-input", "parc_bin.nii.gz", "-fill_holes", "-prefix", "fs_parc_wb_mask.nii.gz"], cwd=out)
     mask = os.path.join(WORK, "ssw_mask_%s.nii.gz" % subj)
     run(["3dAllineate", "-1Dmatrix_apply", "IDENTITY", "-final", "NN",
-         "-source", source[0], "-master", anat, "-prefix", mask])
+         "-source", os.path.join(out, "fs_parc_wb_mask.nii.gz"), "-master", anat, "-prefix", mask])
     return mask
 
 
@@ -370,6 +406,7 @@ def main():
 
     subj = subject_id(config)
     os.environ.setdefault("AFNI_COMPRESSOR", "GZIP")
+    os.environ.setdefault("AFNI_DONT_LOGFILE", "YES")   # no ~/.afni.log on the shared cluster home
     os.environ.setdefault("OMP_NUM_THREADS", str(os.cpu_count() or 1))
     print("++ subject %s, mode %s, parameters %s" % (subj, mode, params), flush=True)
 
