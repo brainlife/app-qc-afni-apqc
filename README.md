@@ -60,6 +60,22 @@ when there is no reaction time). The paper's two contrasts (`TASK - CONTROL`, me
 events have `TASK` and `CONTROL` trials. `blur_size`, `censor_motion`, `censor_outliers`, `final_dxyz`,
 `remove_first_trs` (rest) and `duration_column` (task) can be changed.
 
+## Example results
+
+Test runs on brainlife.io (quartz @ IU, December 2026) on three subjects of [ds000030](https://openneuro.org/datasets/ds000030) (UCLA Consortium for Neuropsychiatric Phenomics, the source of the Open QC task data), resting state (`rest`) and the paired-associates encoding task (`pamenc`).
+
+| Subject | Run | Rating | Why |
+|---|---|---|---|
+| 10506 | pamenc | warn | average censored motion 0.101 (warn at 0.1 or more) |
+| 10506 | rest | exclude | 46% of volumes censored (exclude at 20% or more); final degrees-of-freedom fraction 0.43 (exclude at 0.6 or less) |
+| 10517 | pamenc | include | 0.8% censored, TSNR 210 |
+| 10517 | rest | include | 2.6% censored, TSNR 211 |
+| 10523 | pamenc | include | 3.7% censored, TSNR 193 |
+| 10523 | rest | include | no volumes censored, TSNR 189 |
+
+Each data object shows its rating and the reasons on brainlife.io, carries a `qc-<rating>` tag, and keeps every
+`gen_ss_review_table.py` value in `meta.qc`. A run takes about 6 to 10 hours, most of it `@SSwarper`.
+
 ## Running locally
 
 ```
